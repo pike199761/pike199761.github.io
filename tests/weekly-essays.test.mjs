@@ -28,7 +28,7 @@ test('the first weekly essay renders the actual publication date, coverage and e
   assert.match(body, /暂时也还在看方案/);
 });
 
-test('weekly slugs stay unique and agree with their publication dates, with no private notes published', async () => {
+test('weekly slugs stay unique, are not backdated, and publish no private notes', async () => {
   const files = (await readdir(sourceRoot)).filter(file => /^weekly-/.test(file));
   assert.ok(files.includes(slug + '.md'));
   const dates = new Set();
@@ -38,7 +38,9 @@ test('weekly slugs stay unique and agree with their publication dates, with no p
     const date = file.slice(7, -3);
     assert.ok(!dates.has(date), date + ': one weekly essay per date');
     dates.add(date);
-    assert.equal(content.match(/^pubDate: (.+)$/m)?.[1].trim(), date);
+    const pubDate = content.match(/^pubDate: (.+)$/m)?.[1].trim();
+    assert.ok(pubDate, file + ': pubDate');
+    assert.ok(pubDate >= date, file + ': publication date must not precede coverage date');
     assert.doesNotMatch(content, /[A-Z]:[\\/]|pike-writing-style|pike-weekly-essays|executor_session_id|history\.jsonl|Bearer\s+[A-Za-z0-9._-]+|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}/i);
     if (/^draft:\s*true\s*$/m.test(content)) continue;
     const url = postUrl(file.slice(0, -3));
@@ -88,4 +90,38 @@ test('the November 30 weekly essay renders its date, coverage and complete perso
   assert.match(body, /留给人类的时间是不是不多了/);
   assert.match(body, /芝诺悖论/);
   assert.match(body, /跑者不用等我们把路分完/);
+});
+
+test('the late-published October weekly essays render their coverage ranges and complete prose', async () => {
+  const essays = [
+    {
+      slug: 'weekly-2026-10-19',
+      title: '四千块，两张票',
+      range: '2026 年 10 月 12 日—10 月 19 日',
+      phrases: ['四千块是两张票', '歌有印象，人还是不熟', '图片先放到我面前'],
+    },
+    {
+      slug: 'weekly-2026-10-26',
+      title: '说好不复杂，后来选了发动机',
+      range: '2026 年 10 月 19 日—10 月 26 日',
+      phrases: ['我看完觉得还可以', '后面已经选上发动机了', '界面还得好看'],
+    },
+  ];
+  for (const essay of essays) {
+    const source = (await readFile(new URL(essay.slug + '.md', sourceRoot), 'utf8')).replace(/\r\n/g, '\n');
+    assert.match(source, /^pubDate: 2026-11-30$/m);
+    assert.match(source, /^draft: false$/m);
+    assert.match(source, /^tags: \["随笔",/m);
+    const title = source.match(/^title: "(.+)"$/m)[1];
+    assert.equal(title, essay.title);
+    const body = source.replace(/^---\n[\s\S]*?\n---\n/, '').trim();
+    const html = await read('blog/' + essay.slug + '/index.html');
+    assert.equal(html.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1], essay.title);
+    assert.match(html, /datetime="2026-11-30T00:00:00.000Z"/);
+    assert.ok(html.includes(essay.range));
+    for (const paragraph of body.split(/\n\s*\n/)) assert.ok(html.includes('<p>' + paragraph + '</p>'), essay.slug + ': ' + paragraph.slice(0, 30));
+    assert.ok(html.includes('约 ' + readingMinutes(body) + ' 分钟阅读'));
+    assert.match(html, /reading-layout without-toc/);
+    for (const phrase of essay.phrases) assert.ok(body.includes(phrase), essay.slug + ': ' + phrase);
+  }
 });
